@@ -56,7 +56,7 @@ Checks that CI runs, and that you should run before submitting:
 $ pre-commit run --all-files                          # ruff, shellcheck, shfmt, cargo clippy/fmt/check
 $ pylint vng '**/*.py'; find . -name '*.py' | xargs flake8
 $ (cd virtme_ng_init && cargo test)
-$ VIRTME_TEST_KERNEL=/path/to/bzImage python3 -m unittest discover -s tests -v
+$ VIRTME_TEST_KERNEL=/path/to/bzImage python3 -m pytest tests -v
 ```
 
 Non-obvious pitfalls
