@@ -19,12 +19,7 @@ def can_use_microvm(monkeypatch, host, arch="x86_64"):
     "host, arch, expected",
     [
         ("x86_64", "x86_64", True),
-        pytest.param(
-            "aarch64",
-            "x86_64",
-            False,
-            marks=pytest.mark.xfail(reason="microvm is used for foreign x86_64 guests"),
-        ),
+        ("aarch64", "x86_64", False),
         ("aarch64", "aarch64", False),
     ],
 )
