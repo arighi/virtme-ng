@@ -1303,6 +1303,16 @@ def get_boot_modaliases(args, qemuargs: list[str]) -> list[str]:
     return aliases
 
 
+def needs_initramfs(kernel: Kernel, args, qemuargs: list[str]) -> bool:
+    """Return True if a module needed before init is built as a module."""
+    # The root is mounted by the kernel itself, so only modules needed before
+    # init require an initramfs; the guest loads the others later.
+    return any(
+        kernel.alias_modfiles.get(alias)
+        for alias in get_boot_modaliases(args, qemuargs)
+    )
+
+
 def detect_disk_format(path: str, verbose: bool = False) -> str:
     """Return the QEMU image format of PATH, defaulting to raw."""
     try:
@@ -2591,12 +2601,7 @@ def do_it() -> int:
 
     initrdpath: str | None
 
-    # The root is mounted by the kernel itself, so only modules needed before
-    # init require an initramfs; the guest loads the others later.
-    need_initramfs |= any(
-        kernel.alias_modfiles.get(alias)
-        for alias in get_boot_modaliases(args, qemuargs)
-    )
+    need_initramfs |= needs_initramfs(kernel, args, qemuargs)
 
     config.root_disk = args.root_disk is not None and need_initramfs
 
