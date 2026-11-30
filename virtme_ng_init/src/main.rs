@@ -832,27 +832,41 @@ fn create_virtio_port_links() {
     }
 }
 
+// Call ready() every 50 ms until it returns true or the timeout has passed.
+// Return whether it did.
+fn wait_until(timeout: Duration, mut ready: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if ready() {
+            return true;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return false;
+        }
+        thread::sleep(remaining.min(Duration::from_millis(50)));
+    }
+}
+
 // Ports and their name attributes arrive asynchronously. Without udev,
 // rescan until all script channels are ready, including the exit status.
 fn wait_for_virtio_ports() {
-    let deadline = Instant::now() + Duration::from_secs(5);
     // Retain the legacy channel set when used with an older host.
     let ports = env::var("virtme_script_ports").unwrap_or_else(|_| {
         "virtme.stdin,virtme.stdout,virtme.stderr,virtme.dev_stdout,virtme.dev_stderr,virtme.ret"
             .to_string()
     });
     let ports: Vec<_> = ports.split(',').filter(|name| !name.is_empty()).collect();
-    loop {
+    wait_until(Duration::from_secs(5), || {
         if ports
             .iter()
             .all(|name| Path::new("/dev/virtio-ports").join(name).exists())
-            || Instant::now() >= deadline
         {
-            break;
+            return true;
         }
         create_virtio_port_links();
-        thread::sleep(Duration::from_millis(50));
-    }
+        false
+    });
 }
 
 // Sanitize an ID like udev: trim and squeeze whitespace into "_", then
