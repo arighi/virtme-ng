@@ -46,14 +46,7 @@ def run_session(cmd, check, marker):
                 reason="virtme-ng-init (Rust) not built; run 'make' first",
             ),
         ),
-        pytest.param(
-            True,
-            marks=pytest.mark.xfail(
-                reason="virtme-init splits the su arguments on spaces; "
-                "fixed by the run_user_shell quoting fix",
-                strict=True,
-            ),
-        ),
+        True,
     ],
     ids=["virtme-ng-init", "virtme-init"],
 )
