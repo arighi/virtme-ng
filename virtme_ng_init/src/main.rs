@@ -1002,7 +1002,7 @@ fn wait_for_network_devices(virtio_net_dir: &Path, timeout: Duration) -> Vec<Str
         }
         // Registration can precede device probing. Wait for an interface, but
         // never block boot indefinitely if the driver or device is missing.
-        thread::sleep(remaining.min(Duration::from_millis(250)));
+        thread::sleep(remaining.min(Duration::from_millis(50)));
     }
 }
 
