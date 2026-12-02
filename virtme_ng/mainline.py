@@ -27,10 +27,17 @@ class KernelDownloader:
         self.version = version
         self.arch = arch
         self.verbose = verbose
-        self.target = f"{self.kernel_dir}/boot/vmlinuz*generic"
+        target = f"{self.kernel_dir}/boot/vmlinuz*generic"
 
-        if not glob(self.target):
+        if not glob(target):
             self._fetch_kernel()
+        # The value is quoted, so the shell no longer expands it.
+        matches = sorted(glob(target))
+        if not matches:
+            raise FileNotFoundError(f"could not find kernel image: {target}")
+        if len(matches) > 1:
+            raise FileNotFoundError(f"multiple kernel images match '{target}'")
+        self.target = matches[0]
 
     def _download_file(self, url, destination):
         response = requests.get(url, stream=True, timeout=HTTP_TIMEOUT)
