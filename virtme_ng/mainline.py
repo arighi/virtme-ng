@@ -27,10 +27,16 @@ class KernelDownloader:
         self.version = version
         self.arch = arch
         self.verbose = verbose
-        self.target = f"{self.kernel_dir}/boot/vmlinuz*generic"
+        target = f"{self.kernel_dir}/boot/vmlinuz*generic"
 
-        if not glob(self.target):
+        if not glob(target):
             self._fetch_kernel()
+        # Resolve the glob to the actual image: the value is quoted on the
+        # virtme-run command line, so the shell does not expand it anymore.
+        matches = sorted(glob(target))
+        if not matches:
+            raise FileNotFoundError(f"could not find kernel image: {target}")
+        self.target = matches[0]
 
     def _download_file(self, url, destination):
         response = requests.get(url, stream=True, timeout=HTTP_TIMEOUT)
