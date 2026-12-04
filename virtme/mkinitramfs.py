@@ -119,14 +119,13 @@ if ! /bin/mount -n -t virtiofs -o {access} ROOTFS /newroot/ 2>/dev/null; then
   fi
 fi
 
-# Can we actually use /newroot/ as root?
+# Can we actually use /newroot/ as root? Keep procfs mounted: without it, the
+# init program would see the host's /proc through the shared root.
 if ! mount -t proc -o nosuid,noexec,nodev proc /newroot/proc 2>/dev/null; then
   # QEMU 1.5 and below have a bug in virtfs that prevents mounting
   # anything on top of a virtfs mount.
   log "your host's virtfs is broken -- using a fallback tmpfs"
   need_fallback_tmpfs=1
-else
-  umount /newroot/proc  # Don't leave garbage behind
 fi
 """
 
@@ -141,6 +140,8 @@ if ! /bin/mount -n -o {access} "$root" /newroot/; then
   sleep 5
   exit 1
 fi
+
+mount -t proc -o nosuid,noexec,nodev proc /newroot/proc 2>/dev/null
 """
 
 
