@@ -161,6 +161,15 @@ pub fn do_mount(source: &str, target: &str, fstype: &str, flags: usize, fsdata: 
     }
 }
 
+// Tests if a given command succeeds or not. Useful to check if a binary is
+// present in the system
+pub fn cmd_exists(cmd: impl AsRef<OsStr>, args: &[&str]) -> bool {
+    Command::new(&cmd)
+        .args(args)
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
 pub fn run_cmd(cmd: impl AsRef<OsStr>, args: &[&str]) {
     let output = Command::new(&cmd)
         .args(args)
