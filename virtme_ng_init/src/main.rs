@@ -563,6 +563,11 @@ fn mount_kernel_filesystems() {
             continue;
         }
 
+        // The initramfs may have already mounted it.
+        if mount_info.target == "/proc" && utils::is_procfs("/proc") {
+            continue;
+        }
+
         // The fresh tmpfs hides anything the rootfs kept under /run; save the
         // symlinks the guest userland depends on so they can be restored after.
         let mut saved_run_symlinks = Vec::new();

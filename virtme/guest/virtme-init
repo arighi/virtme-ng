@@ -21,7 +21,10 @@ log() {
 mount_kernel_filesystems() {
     if [[ $$ -eq 1 ]]; then
         # Mount procfs and sysfs (needed for stat, sadly).
-        mount -t proc -o nosuid,noexec,nodev proc /proc/
+        # The initramfs may have already mounted it.
+        if [[ "$(stat -f -c %T /proc 2> /dev/null)" != proc ]]; then
+            mount -t proc -o nosuid,noexec,nodev proc /proc/
+        fi
         mount -t sysfs -o nosuid,noexec,nodev sys /sys/
 
         # only mount /run if systemd is not the init

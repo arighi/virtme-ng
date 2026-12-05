@@ -147,6 +147,11 @@ pub fn do_mount_check(
     )
 }
 
+pub fn is_procfs(path: &str) -> bool {
+    nix::sys::statfs::statfs(path)
+        .is_ok_and(|s| s.filesystem_type() == nix::sys::statfs::PROC_SUPER_MAGIC)
+}
+
 pub fn do_mount(source: &str, target: &str, fstype: &str, flags: usize, fsdata: &str) {
     let result = do_mount_check(source, target, fstype, flags, fsdata);
     if let Err(err) = result
