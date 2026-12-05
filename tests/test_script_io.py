@@ -1,7 +1,7 @@
 """vng stdin/stdout/stderr redirection tests using a user-supplied kernel image.
 
 Run from the repository root:
-    VIRTME_TEST_KERNEL=/path/to/bzImage python -m unittest discover -s tests -p test_script_io.py -v
+    VIRTME_TEST_KERNEL=/path/to/bzImage python -m pytest tests/test_script_io.py -v
 
 The tests do not build a kernel or automatically select the host's kernel.
 The image must match the host CPU architecture and support virtiofs or 9p.

@@ -884,7 +884,7 @@ run_user_shell() {
 
     [[ -n ${virtme_shell:-} ]] && args+=(-s "$virtme_shell")
     [[ -n ${virtme_user:-} ]] && args+=(-- "$virtme_user")
-    setsid -c bash -c "su ${args[*]}" 0<> "/dev/$consdev" 1>&0 2>&0
+    setsid -c -- su "${args[@]}" 0<> "/dev/$consdev" 1>&0 2>&0
 }
 
 run_user_session() {
