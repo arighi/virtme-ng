@@ -78,21 +78,6 @@ def test_shell_arg(monkeypatch, value, expected):
     assert shlex.split(vng_run.shell_arg(value)) == [expected]
 
 
-def test_shell_arg_glob(tmp_path):
-    (tmp_path / "kimg-1").write_bytes(b"")
-    pattern = f"{tmp_path}/kimg-*"
-    assert shlex.split(vng_run.shell_arg(pattern)) == [pattern]
-    assert shlex.split(vng_run.shell_arg(pattern, expand_glob=True)) == [
-        str(tmp_path / "kimg-1")
-    ]
-    assert shlex.split(vng_run.shell_arg(f"{tmp_path}/none-*", expand_glob=True)) == [
-        f"{tmp_path}/none-*"
-    ]
-    (tmp_path / "kimg-2").write_bytes(b"")
-    with pytest.raises(SystemExit):
-        vng_run.shell_arg(pattern, expand_glob=True)
-
-
 def test_run_user_shell_passes_su_args_unsplit(tmp_path):
     # virtme-init's main flow runs at the bottom; keep only the functions.
     functions = tmp_path / "functions.sh"

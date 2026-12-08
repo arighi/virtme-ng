@@ -14,7 +14,6 @@ import signal
 import socket
 import sys
 import tempfile
-from glob import glob
 from pathlib import Path
 from select import select
 from subprocess import (
@@ -34,16 +33,10 @@ from virtme_ng.utils import get_conf, spinner_decorator
 from virtme_ng.version import VERSION
 
 
-def shell_arg(value, *, expand_glob=False) -> str:
+def shell_arg(value) -> str:
     """Quote a value for the shell, keeping ~ and $VAR expansion."""
     # Tilde first, like the shell, so a $VAR value starting with ~ is not re-expanded.
     value = os.path.expandvars(os.path.expanduser(str(value)))
-    if expand_glob:
-        matches = sorted(glob(value))
-        if len(matches) > 1:
-            arg_fail(f"'{value}' matches multiple paths", show_usage=False)
-        if matches:
-            value = matches[0]
     return shlex.quote(value)
 
 
@@ -1032,9 +1025,7 @@ class KernelSource:
         envs = []
         for var in args.envs:
             if var.startswith("O="):
-                self.virtme_param["kdir"] = "--kdir " + shell_arg(
-                    var[2:], expand_glob=True
-                )
+                self.virtme_param["kdir"] = "--kdir " + shell_arg(var[2:])
             else:
                 envs.append(var)
 
@@ -1100,9 +1091,7 @@ class KernelSource:
                     sys.exit(1)
             else:
                 create_root(args.root, args.arch or get_host_arch(), args.root_release)
-            self.virtme_param["root"] = (
-                f"--root {shell_arg(args.root, expand_glob=True)}"
-            )
+            self.virtme_param["root"] = f"--root {shell_arg(args.root)}"
         else:
             self.virtme_param["root"] = ""
 
@@ -1154,16 +1143,12 @@ class KernelSource:
     def _get_virtme_rodir(self, args):
         self.virtme_param["rodir"] = ""
         for item in args.rodir:
-            self.virtme_param["rodir"] += (
-                f"--rodir {shell_arg(item, expand_glob=True)} "
-            )
+            self.virtme_param["rodir"] += f"--rodir {shell_arg(item)} "
 
     def _get_virtme_rwdir(self, args):
         self.virtme_param["rwdir"] = ""
         for item in args.rwdir:
-            self.virtme_param["rwdir"] += (
-                f"--rwdir {shell_arg(item, expand_glob=True)} "
-            )
+            self.virtme_param["rwdir"] += f"--rwdir {shell_arg(item)} "
 
     def _get_virtme_overlay_rwdir(self, args):
         if args.rw:
@@ -1184,7 +1169,7 @@ class KernelSource:
         # De-duplicate
         dirs = list(dict.fromkeys(dirs))
         self.virtme_param["overlay_rwdir"] = " ".join(
-            f"--overlay-rwdir {shell_arg(d, expand_glob=True)}" for d in dirs
+            f"--overlay-rwdir {shell_arg(d)}" for d in dirs
         )
 
     def _get_virtme_run(self, args):
@@ -1206,16 +1191,12 @@ class KernelSource:
                     sys.stderr.write(str(exc) + "\n")
                     sys.exit(1)
             else:
-                self.virtme_param["kdir"] = "--kimg " + shell_arg(
-                    args.run, expand_glob=True
-                )
+                self.virtme_param["kdir"] = "--kimg " + shell_arg(args.run)
         elif self.virtme_param.get("kdir") is None:
             kbuild_dir = os.environ.get("KBUILD_OUTPUT")
             if kbuild_dir is None or not os.path.isdir(kbuild_dir):
                 kbuild_dir = "./"
-            self.virtme_param["kdir"] = "--kdir " + shell_arg(
-                kbuild_dir, expand_glob=True
-            )
+            self.virtme_param["kdir"] = "--kdir " + shell_arg(kbuild_dir)
 
     def _get_virtme_mods(self, args):
         if args.skip_modules or platform.system() != "Linux":
@@ -1488,9 +1469,7 @@ class KernelSource:
 
     def _get_virtme_busybox(self, args):
         if args.busybox is not None:
-            self.virtme_param["busybox"] = "--busybox " + shell_arg(
-                args.busybox, expand_glob=True
-            )
+            self.virtme_param["busybox"] = "--busybox " + shell_arg(args.busybox)
         else:
             self.virtme_param["busybox"] = ""
 
@@ -1501,9 +1480,7 @@ class KernelSource:
 
     def _get_virtme_qemu(self, args):
         if args.qemu is not None:
-            self.virtme_param["qemu"] = "--qemu-bin " + shell_arg(
-                args.qemu, expand_glob=True
-            )
+            self.virtme_param["qemu"] = "--qemu-bin " + shell_arg(args.qemu)
         else:
             self.virtme_param["qemu"] = ""
 
