@@ -147,9 +147,14 @@ pub fn do_mount_check(
     )
 }
 
+// Over 9p, the host's /proc also reports as procfs, but on the same device as /.
 pub fn is_procfs(path: &str) -> bool {
     nix::sys::statfs::statfs(path)
         .is_ok_and(|s| s.filesystem_type() == nix::sys::statfs::PROC_SUPER_MAGIC)
+        && matches!(
+            (nix::sys::stat::stat(path), nix::sys::stat::stat("/")),
+            (Ok(p), Ok(r)) if p.st_dev != r.st_dev
+        )
 }
 
 pub fn do_mount(source: &str, target: &str, fstype: &str, flags: usize, fsdata: &str) {
