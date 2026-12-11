@@ -33,6 +33,13 @@ from virtme_ng.utils import get_conf, spinner_decorator
 from virtme_ng.version import VERSION
 
 
+def shell_arg(value) -> str:
+    """Quote a value for the shell, keeping ~ and $VAR expansion."""
+    # Tilde first, like the shell, so a $VAR value starting with ~ is not re-expanded.
+    value = os.path.expandvars(os.path.expanduser(str(value)))
+    return shlex.quote(value)
+
+
 def check_call_cmd(command, quiet=False, dry_run=False, pass_stdin=False):
     if dry_run:
         print(shlex.join(command))
@@ -1010,15 +1017,15 @@ class KernelSource:
 
     def _get_virtme_name(self, args):
         if args.name is not None:
-            self.virtme_param["name"] = "--name " + args.name
+            self.virtme_param["name"] = "--name " + shell_arg(args.name)
         else:
-            self.virtme_param["name"] = "--name " + socket.gethostname()
+            self.virtme_param["name"] = "--name " + shell_arg(socket.gethostname())
 
     def _get_virtme_exec(self, args):
         envs = []
         for var in args.envs:
             if var.startswith("O="):
-                self.virtme_param["kdir"] = "--kdir " + var[2:]
+                self.virtme_param["kdir"] = "--kdir " + shell_arg(var[2:])
             else:
                 envs.append(var)
 
@@ -1045,14 +1052,14 @@ class KernelSource:
             # ssh config unless --user is explicitly provided.
             self.virtme_param["user"] = ""
         else:
-            self.virtme_param["user"] = "--user " + get_username()
+            self.virtme_param["user"] = "--user " + shell_arg(get_username())
         # Override default user, if specified by the --user argument.
         if args.user is not None:
-            self.virtme_param["user"] = "--user " + args.user
+            self.virtme_param["user"] = "--user " + shell_arg(args.user)
 
     def _get_virtme_shell(self, args):
         if args.shell is not None:
-            self.virtme_param["shell"] = "--shell " + args.shell
+            self.virtme_param["shell"] = "--shell " + shell_arg(args.shell)
         else:
             self.virtme_param["shell"] = ""
 
@@ -1084,7 +1091,7 @@ class KernelSource:
                     sys.exit(1)
             else:
                 create_root(args.root, args.arch or get_host_arch(), args.root_release)
-            self.virtme_param["root"] = f"--root {args.root}"
+            self.virtme_param["root"] = f"--root {shell_arg(args.root)}"
         else:
             self.virtme_param["root"] = ""
 
@@ -1125,7 +1132,7 @@ class KernelSource:
 
     def _get_virtme_cwd(self, args):
         if args.cwd is not None:
-            self.virtme_param["cwd"] = "--cwd " + args.cwd
+            self.virtme_param["cwd"] = "--cwd " + shell_arg(args.cwd)
         elif (
             args.root is None and args.root_disk is None or args.ssh_client is not None
         ):
@@ -1136,12 +1143,12 @@ class KernelSource:
     def _get_virtme_rodir(self, args):
         self.virtme_param["rodir"] = ""
         for item in args.rodir:
-            self.virtme_param["rodir"] += f"--rodir {item} "
+            self.virtme_param["rodir"] += f"--rodir {shell_arg(item)} "
 
     def _get_virtme_rwdir(self, args):
         self.virtme_param["rwdir"] = ""
         for item in args.rwdir:
-            self.virtme_param["rwdir"] += f"--rwdir {item} "
+            self.virtme_param["rwdir"] += f"--rwdir {shell_arg(item)} "
 
     def _get_virtme_overlay_rwdir(self, args):
         if args.rw:
@@ -1162,7 +1169,7 @@ class KernelSource:
         # De-duplicate
         dirs = list(dict.fromkeys(dirs))
         self.virtme_param["overlay_rwdir"] = " ".join(
-            f"--overlay-rwdir {d}" for d in dirs
+            f"--overlay-rwdir {shell_arg(d)}" for d in dirs
         )
 
     def _get_virtme_run(self, args):
@@ -1179,17 +1186,17 @@ class KernelSource:
                     mainline = KernelDownloader(
                         args.run, arch=arch, verbose=args.verbose
                     )
-                    self.virtme_param["kdir"] = "--kimg " + mainline.target
+                    self.virtme_param["kdir"] = "--kimg " + shell_arg(mainline.target)
                 except FileNotFoundError as exc:
                     sys.stderr.write(str(exc) + "\n")
                     sys.exit(1)
             else:
-                self.virtme_param["kdir"] = "--kimg " + args.run
+                self.virtme_param["kdir"] = "--kimg " + shell_arg(args.run)
         elif self.virtme_param.get("kdir") is None:
             kbuild_dir = os.environ.get("KBUILD_OUTPUT")
             if kbuild_dir is None or not os.path.isdir(kbuild_dir):
                 kbuild_dir = "./"
-            self.virtme_param["kdir"] = "--kdir " + kbuild_dir
+            self.virtme_param["kdir"] = "--kdir " + shell_arg(kbuild_dir)
 
     def _get_virtme_mods(self, args):
         if args.skip_modules or platform.system() != "Linux":
@@ -1214,7 +1221,9 @@ class KernelSource:
 
     def _get_virtme_network(self, args):
         if args.network is not None:
-            network_str = " ".join([f"--net {network}" for network in args.network])
+            network_str = " ".join(
+                f"--net {shell_arg(network)}" for network in args.network
+            )
             self.virtme_param["network"] = network_str
         else:
             self.virtme_param["network"] = ""
@@ -1227,8 +1236,8 @@ class KernelSource:
 
     def _get_virtme_net_mac_address(self, args):
         if args.net_mac_address is not None:
-            self.virtme_param["net_mac_address"] = (
-                "--net-mac-address " + args.net_mac_address
+            self.virtme_param["net_mac_address"] = "--net-mac-address " + shell_arg(
+                args.net_mac_address
             )
         else:
             self.virtme_param["net_mac_address"] = ""
@@ -1302,7 +1311,7 @@ class KernelSource:
         if args.disk is not None:
             disk_str = ""
             for dsk in args.disk:
-                disk_str += f"--blk-disk {dsk}={dsk} "
+                disk_str += f"--blk-disk {shell_arg(f'{dsk}={dsk}')} "
             self.virtme_param["disk"] = disk_str
         else:
             self.virtme_param["disk"] = ""
@@ -1385,11 +1394,11 @@ class KernelSource:
         if args.memory is None:
             self.virtme_param["memory"] = "--memory 1G"
         else:
-            self.virtme_param["memory"] = "--memory " + args.memory
+            self.virtme_param["memory"] = "--memory " + shell_arg(args.memory)
 
     def _get_virtme_numa(self, args):
         if args.numa is not None:
-            numa_str = " ".join([f"--numa {numa}" for numa in args.numa])
+            numa_str = " ".join(f"--numa {shell_arg(numa)}" for numa in args.numa)
             self.virtme_param["numa"] = numa_str
         else:
             self.virtme_param["numa"] = ""
@@ -1407,7 +1416,8 @@ class KernelSource:
                     nodes = arg.split("=")
                     src, dst = nodes[0].split(",")
                     val = nodes[1]
-                    numa_dist_str += f" --numa-distance src={src},dst={dst},val={val}"
+                    spec = f"src={src},dst={dst},val={val}"
+                    numa_dist_str += f" --numa-distance {shell_arg(spec)}"
                 except ValueError:
                     err_msg = (
                         f"error: invalid distance '{arg}', "
@@ -1459,7 +1469,7 @@ class KernelSource:
 
     def _get_virtme_busybox(self, args):
         if args.busybox is not None:
-            self.virtme_param["busybox"] = "--busybox " + args.busybox
+            self.virtme_param["busybox"] = "--busybox " + shell_arg(args.busybox)
         else:
             self.virtme_param["busybox"] = ""
 
@@ -1470,7 +1480,7 @@ class KernelSource:
 
     def _get_virtme_qemu(self, args):
         if args.qemu is not None:
-            self.virtme_param["qemu"] = "--qemu-bin " + args.qemu
+            self.virtme_param["qemu"] = "--qemu-bin " + shell_arg(args.qemu)
         else:
             self.virtme_param["qemu"] = ""
 
@@ -1479,11 +1489,12 @@ class KernelSource:
             cpus = self.cpus
         else:
             cpus = args.cpus
-        self.virtme_param["cpus"] = f"--cpus {cpus}"
+        self.virtme_param["cpus"] = f"--cpus {shell_arg(str(cpus))}"
 
     def _get_virtme_nvgpu(self, args):
         if args.nvgpu is not None:
-            self.virtme_param["nvgpu"] = f"--nvgpu 'vfio-pci,host={args.nvgpu}'"
+            nvgpu = f"vfio-pci,host={args.nvgpu}"
+            self.virtme_param["nvgpu"] = f"--nvgpu {shlex.quote(nvgpu)}"
         else:
             self.virtme_param["nvgpu"] = ""
 

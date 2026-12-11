@@ -50,13 +50,20 @@ Enable the formatting and linting checks as git hooks:
 $ pre-commit install
 ```
 
+The Python tests need `pytest` and `pexpect` (the `test` group in
+`pyproject.toml`):
+
+```console
+$ pip install --user --group test                # requires pip >= 25.1
+```
+
 Checks that CI runs, and that you should run before submitting:
 
 ```console
 $ pre-commit run --all-files                          # ruff, shellcheck, shfmt, cargo clippy/fmt/check
 $ pylint vng '**/*.py'; find . -name '*.py' | xargs flake8
 $ (cd virtme_ng_init && cargo test)
-$ VIRTME_TEST_KERNEL=/path/to/bzImage python3 -m unittest discover -s tests -v
+$ VIRTME_TEST_KERNEL=/path/to/bzImage python3 -m pytest tests --verbose
 ```
 
 Non-obvious pitfalls
