@@ -376,34 +376,46 @@ create_virtio_port_links() {
     done
 }
 
+# Run "$@" every 50 ms until it succeeds or $1 centiseconds have passed.
+# Return 0 if it succeeded, else 1.
+wait_until() {
+    local timeout=$1 uptime deadline
+    shift
+    # /proc/uptime provides a monotonic clock with centisecond precision.
+    # Count elapsed time, including the cost of checks under emulation.
+    read -r uptime _ < /proc/uptime
+    deadline=$((10#${uptime/./} + timeout))
+    until "$@"; do
+        read -r uptime _ < /proc/uptime
+        ((10#${uptime/./} >= deadline)) && return 1
+        sleep 0.05
+    done
+}
+
+# Succeed if all the named script channels exist, else rescan for them.
+# It is called through wait_until.
+# shellcheck disable=SC2329
+virtio_ports_ready() {
+    local name
+
+    for name in "$@"; do
+        if [[ ! -e "/dev/virtio-ports/$name" ]]; then
+            create_virtio_port_links
+            return 1
+        fi
+    done
+}
+
 # Ports and their name attributes arrive asynchronously. Without udev,
 # rescan until all script channels are ready, including the exit status.
 wait_for_virtio_ports() {
-    local uptime deadline name ready
     local -a ports=(virtme.stdin virtme.stdout virtme.stderr
         virtme.dev_stdout virtme.dev_stderr virtme.ret)
     # Retain the legacy channel set when used with an older host.
     if [[ -v virtme_script_ports ]]; then
         IFS=, read -r -a ports <<< "$virtme_script_ports"
     fi
-    # /proc/uptime provides a monotonic clock with centisecond precision.
-    # Count elapsed time, including the cost of scans under emulation.
-    read -r uptime _ < /proc/uptime
-    deadline=$((10#${uptime/./} + 500))
-    while :; do
-        ready=1
-        for name in "${ports[@]}"; do
-            if [[ ! -e "/dev/virtio-ports/$name" ]]; then
-                ready=0
-                break
-            fi
-        done
-        ((ready)) && break
-        read -r uptime _ < /proc/uptime
-        ((10#${uptime/./} >= deadline)) && break
-        create_virtio_port_links
-        sleep 0.05
-    done
+    wait_until 500 virtio_ports_ready "${ports[@]}"
 }
 
 # Sanitize an ID like udev: trim and squeeze whitespace into "_", then
@@ -552,6 +564,29 @@ get_network_devices() {
     return 1
 }
 
+# Succeed if /proc/net/dev lists the interface. It uses only builtins (the
+# header lines have no ":"), so it forks nothing. It is called through
+# wait_until.
+# shellcheck disable=SC2329
+interface_listed() {
+    local line
+
+    while read -r line; do
+        [[ ${line%%:*} == "$1" ]] && return 0
+    done < /proc/net/dev
+    return 1
+}
+
+# The interface shows in sysfs before the kernel lists it by name:
+# register_netdevice() adds its kobject before list_netdevice(). In that
+# window "ip link" and udhcpc fail with "No such device", and the guest
+# boots with no network. Wait until it is listed.
+wait_for_interface() {
+    wait_until 500 interface_listed "$1" && return 0
+    log "network device $1 is not registered; skipping DHCP"
+    return 1
+}
+
 setup_network() {
     local pids=()
 
@@ -573,6 +608,7 @@ setup_network() {
         # udev is liable to rename the interface out from under us.
         for d in "${net_devices[@]}"; do
             virtme_net=$(basename -- "${d}")
+            wait_for_interface "$virtme_net" || continue
             ip link set dev "$virtme_net" up
             udhcpc_opts=(-i "$virtme_net" -n -q -f -s "$(dirname -- "$0")/virtme-udhcpc-script")
             if [[ -n $virtme_hostname ]]; then
