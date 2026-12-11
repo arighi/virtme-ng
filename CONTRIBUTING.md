@@ -21,6 +21,50 @@ Commit messages
  - A new or changed command-line option must be documented in the README (and
    in the `--help` text).
 
+Bug fixes
+---------
+
+Trimmed from the kernel's Documentation/process/coding-assistants.rst:
+
+ - Reproduce the bug before fixing it. If it cannot be reproduced, say so.
+ - Verify the fix with the reproducer and drop any fix that does not work.
+ - State explicitly what could not be built or tested.
+
+Comments and docstrings
+-----------------------
+
+ - Comments state the *why* behind non-obvious code. What a function does
+   belongs in its docstring.
+ - Keep both concise: one line when one line suffices.
+ - Never restate what the code or its names already say, and never explain
+   what a standard-library call does. `shlex.split()` splits like a shell,
+   and the reader knows.
+ - When a change makes documentation stale, update it wherever it lives
+   (docstring, README, help text). Do not delete or shrink it to escape the
+   update. Documentation of removed code is deleted with it: stale means
+   outdated, not obsolete.
+
+For example, this module docstring is far too verbose (everything after the
+first line restates the code or the obvious):
+
+    These tests run vng in-process with the final check_call() mocked out,
+    split the captured command string the way the shell would (shlex.split()),
+    and check that every user-controlled value arrives as exactly one argument
+    -- even when it contains spaces or shell metacharacters.
+
+`"""Tests for the quoting of user-controlled values passed to virtme-run."""`
+alone says everything a reader needs.
+
+Tests
+-----
+
+ - One test per distinct behavior: more cases of the same behavior extend
+   the existing test, and a different behavior gets its own test, so a
+   failure names what broke.
+ - A test docstring names the behavior the test pins down and mentions how
+   to run the test only when that is not trivial, like when environment
+   variables are required. How to run the tests is described above.
+
 Repository layout
 -----------------
 
