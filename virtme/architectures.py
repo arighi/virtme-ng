@@ -410,6 +410,43 @@ class Arch_riscv64(Arch):
         return "arch/riscv/boot/Image"
 
 
+class Arch_loongarch64(Arch):
+    def __init__(self):
+        Arch.__init__(self, "loongarch64")
+
+        self.linuxname = "loongarch"
+
+    @staticmethod
+    def qemuargs(is_native, use_kvm, use_gpu):
+        return ["-machine", "virt", "-cpu", "la464"]
+
+    @staticmethod
+    def earlyconsole_args():
+        return ["earlycon=uart8250,mmio,0x1fe001e0,115200n8"]
+
+    @staticmethod
+    def serial_console_args():
+        return ["ttyS0"]
+
+    @staticmethod
+    def config_base():
+        return [
+            "CONFIG_EFI=y",
+            "CONFIG_EFI_STUB=y",
+            "CONFIG_PCI=y",
+            "CONFIG_PCI_HOST_GENERIC=y",
+            "CONFIG_SERIAL_8250=y",
+            "CONFIG_SERIAL_8250_CONSOLE=y",
+            "CONFIG_SERIAL_OF_PLATFORM=y",
+        ]
+
+    def kimg_path(self):
+        return "arch/loongarch/boot/vmlinux.efi"
+
+    def img_name(self) -> list[str]:
+        return ["vmlinuz.efi", "vmlinux.efi"]
+
+
 class Arch_sparc64(Arch):
     def __init__(self):
         Arch.__init__(self, "sparc64")
@@ -511,6 +548,7 @@ ARCHES = {
         Arch_ppc("ppc64"),
         Arch_ppc("ppc64le"),
         Arch_riscv64(),
+        Arch_loongarch64(),
         Arch_sparc64(),
         Arch_s390x(),
     ]

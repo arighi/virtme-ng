@@ -516,6 +516,31 @@ Root filesystems and disks
    >     --busybox /path/to/static/riscv64-busybox
    ```
 
+ - On a loongarch64 host, boot an installed kernel with QEMU TCG and
+   start an interactive shell using the host root filesystem:
+   ```console
+   $ vng --run /boot/vmlinuz.efi --disable-kvm --no-virtme-ng-init --user root
+   ```
+   If the kernel command line would exceed QEMU's direct boot limit,
+   virtme-ng creates a temporary init script in the host's `/tmp`.
+
+ - Start an interactive loongarch64 shell with a separate guest root:
+   ```console
+   $ vng --arch loongarch64 \
+   >     --run /path/to/loongarch64-root/boot/vmlinuz.efi \
+   >     --root /path/to/loongarch64-root \
+   >     --busybox /path/to/static/loongarch64-busybox --user root
+   ```
+   Use a plain `vmlinux.efi` or an EFI zboot `vmlinuz.efi`. Keep matching
+   modules under the guest root's `/lib/modules`. The guest needs bash,
+   `/usr/bin/env` and `base64` for `virtme-init`. The root directory must
+   allow the host to create a temporary init script because QEMU 10.2
+   limits the direct boot command line to 511 bytes. Append `-- uname -m`
+   to run a single command instead of starting a shell.
+
+   To boot with a specific UEFI firmware image, append
+   `--qemu-opts="-bios /path/to/edk2-loongarch64-code.fd"`.
+
  - Run the previously compiled kernel adding an additional virtio-blk device:
    ```console
    $ qemu-img create -f qcow2 /tmp/disk.img 8G

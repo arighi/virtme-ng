@@ -1144,22 +1144,26 @@ def quote_karg(arg: str) -> str:
 
 
 def create_guest_init_script(root: str, initsh: str) -> str | None:
+    # With the host root shared, /tmp is visible at the same path in
+    # the guest before virtme-init mounts the writable overlays.
+    directory = "/tmp" if root == "/" else root
     try:
         script_fd, script_host_path = tempfile.mkstemp(
             prefix="virtme-init-",
-            dir=root,
+            dir=directory,
             text=True,
         )
         with os.fdopen(script_fd, "w", encoding="utf-8") as script_file:
             script_file.write(f"{initsh}\n")
-        os.chmod(script_host_path, 0o644)
+        if root != "/":
+            os.chmod(script_host_path, 0o644)
         atexit.register(
             lambda path=script_host_path: os.path.exists(path) and os.unlink(path)
         )
     except OSError:
         return None
 
-    return f"/{os.path.basename(script_host_path)}"
+    return "/" + os.path.relpath(script_host_path, root)
 
 
 # Validate name=path arguments from --disk and --blk-disk
@@ -1634,6 +1638,10 @@ def do_it() -> int:
 
     config = mkinitramfs.Config()
 
+    if arch.linuxname == "loongarch":
+        # Direct boot describes the UART via the device tree, without ACPI.
+        virtmods.MODALIASES.append("8250_of")
+
     if len(args.overlay_rwdir) > 0:
         virtmods.MODALIASES.append("overlay")
 
@@ -1894,7 +1902,9 @@ def do_it() -> int:
             initsh.append(f"SYSTEMD_UNIT_PATH={guest_cache_dir}: exec /sbin/init")
             initcmds = ["init=/bin/sh", "--", "-c", " && ".join(initsh)]
         else:
-            initcmds = [f"init={guest_tools_path}/{virtme_init_cmd}"]
+            init_path = os.path.join(guest_tools_path, virtme_init_cmd)
+            initcmds = [f"init={init_path}"]
+            initsh = [f"exec {shlex.quote(init_path)}"]
     else:
         initsh = [
             "mount -t tmpfs run /run",
@@ -2655,19 +2665,35 @@ def do_it() -> int:
     # and then initargs
     kernelargs.extend(args.kopt)
 
-    # Check if kernel cmdline exceed limit when using external roots.
-    # This can happen quite easily in architectures such as legacy s390:
-    #   qemu-system-s390x: kernel command line exceeds maximum size: 1232 > 896
-    # Other architectures such as riscv and arm have 1024 (which currently makes most
-    # sense to be used with --root, too), while the rest will have at least 2048.
-    # This should be safe overall for the regular x86_64 args.root == / workflow,
-    # otherwise this guard could be lifted in the future.
-    if has_external_root(args) and args.root_disk is None:
+    # QEMU LoongArch direct boot copies the command line into 512 bytes.
+    loongarch = arch.linuxname == "loongarch"
+    limit = 511 if loongarch else KERNEL_CMDLINE_MAX
+
+    # Even with the host root, vng's default overlays and terminal settings
+    # can exceed the LoongArch limit. A disk guest cannot see a host script.
+    if args.root_disk is None and (
+        has_external_root(args) or (loongarch and not args.systemd)
+    ):
         projected_cmdline = " ".join(quote_karg(arg) for arg in kernelargs + initcmds)
-        if len(projected_cmdline.encode("utf-8")) > KERNEL_CMDLINE_MAX:
-            guest_initsh = create_guest_init_script(args.root, "; ".join(initsh))
+        if len(projected_cmdline.encode("utf-8")) > limit:
+            # Pass bulky init-only variables through the script on LoongArch.
+            env = []
+            if loongarch and not args.systemd:
+                env = [
+                    a
+                    for a in kernelargs
+                    if a.startswith(("virtme_rw_overlay", "virtme_script_ports="))
+                ]
+            exports = ["export " + shlex.quote(a) for a in env]
+            guest_initsh = create_guest_init_script(
+                args.root, "; ".join(exports + initsh)
+            )
             if guest_initsh is not None:
+                if env:
+                    kernelargs = [a for a in kernelargs if a not in env]
                 initcmds = ["init=/bin/sh", guest_initsh]
+            elif loongarch:
+                arg_fail("cannot create a temporary guest init script")
 
     # Unknown options get turned into arguments to init, which is annoying
     # because we're explicitly passing '--' to set the arguments directly.
@@ -2703,7 +2729,10 @@ ExecStart="""
                     f.write(f"\nExecStart={guest_tools_path}/{virtme_init_cmd}")
                 else:
                     f.write(f"\nExecStart=/run/virtme/guesttools/{virtme_init_cmd}")
-        qemuargs.extend(["-append", " ".join(quote_karg(a) for a in kernelargs)])
+        cmdline = " ".join(quote_karg(a) for a in kernelargs)
+        if loongarch and len(cmdline.encode()) > limit:
+            arg_fail("LoongArch direct boot requires a command line under 512 bytes")
+        qemuargs.extend(["-append", cmdline])
     if initrdpath is not None:
         qemuargs.extend(["-initrd", initrdpath])
     if kernel.dtb is not None:
