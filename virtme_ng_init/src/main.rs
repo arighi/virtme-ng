@@ -837,27 +837,41 @@ fn create_virtio_port_links() {
     }
 }
 
+// Call ready() every 50 ms until it returns true or the timeout has passed.
+// Return whether it did.
+fn wait_until(timeout: Duration, mut ready: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if ready() {
+            return true;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return false;
+        }
+        thread::sleep(remaining.min(Duration::from_millis(50)));
+    }
+}
+
 // Ports and their name attributes arrive asynchronously. Without udev,
 // rescan until all script channels are ready, including the exit status.
 fn wait_for_virtio_ports() {
-    let deadline = Instant::now() + Duration::from_secs(5);
     // Retain the legacy channel set when used with an older host.
     let ports = env::var("virtme_script_ports").unwrap_or_else(|_| {
         "virtme.stdin,virtme.stdout,virtme.stderr,virtme.dev_stdout,virtme.dev_stderr,virtme.ret"
             .to_string()
     });
     let ports: Vec<_> = ports.split(',').filter(|name| !name.is_empty()).collect();
-    loop {
+    wait_until(Duration::from_secs(5), || {
         if ports
             .iter()
             .all(|name| Path::new("/dev/virtio-ports").join(name).exists())
-            || Instant::now() >= deadline
         {
-            break;
+            return true;
         }
         create_virtio_port_links();
-        thread::sleep(Duration::from_millis(50));
-    }
+        false
+    });
 }
 
 // Sanitize an ID like udev: trim and squeeze whitespace into "_", then
@@ -1011,6 +1025,21 @@ fn wait_for_network_devices(virtio_net_dir: &Path, timeout: Duration) -> Vec<Str
     }
 }
 
+fn proc_net_dev_lists(content: &str, name: &str) -> bool {
+    // "  eth0: <counters>" for each listed interface; the two header lines
+    // have no ":", so they never match.
+    content
+        .lines()
+        .any(|line| line.split(':').next().map(str::trim) == Some(name))
+}
+
+fn wait_for_interface(proc_net_dev: &Path, name: &str, timeout: Duration) -> bool {
+    wait_until(timeout, || {
+        std::fs::read_to_string(proc_net_dev)
+            .is_ok_and(|content| proc_net_dev_lists(&content, name))
+    })
+}
+
 fn get_network_handle(
     network_dev: String,
     guest_tools_dir: Option<String>,
@@ -1018,6 +1047,21 @@ fn get_network_handle(
 ) -> Option<thread::JoinHandle<()>> {
     log!("setting up network device {}", network_dev);
     Some(thread::spawn(move || {
+        // The interface shows in sysfs before the kernel lists it by name:
+        // register_netdevice() adds its kobject before list_netdevice(). In
+        // that window "ip link" and udhcpc fail with "No such device", and
+        // the guest boots with no network. Wait until it is listed.
+        if !wait_for_interface(
+            Path::new("/proc/net/dev"),
+            &network_dev,
+            Duration::from_secs(5),
+        ) {
+            log!(
+                "network device {} is not registered; skipping DHCP",
+                network_dev
+            );
+            return;
+        }
         utils::run_cmd("ip", &["link", "set", "dev", &network_dev, "up"]);
         let script = format!("{}/virtme-udhcpc-script", guest_tools_dir.unwrap());
         let mut args = vec![
