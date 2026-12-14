@@ -723,6 +723,13 @@ ARCH_MAPPING = {
         "kernel_target": "Image",
         "kernel_image": "Image",
     },
+    "loongarch64": {
+        "qemu_name": "loongarch64",
+        "linux_name": "loongarch",
+        "cross_compile": "loongarch64-linux-gnu-",
+        "kernel_target": "vmlinux.efi",
+        "kernel_image": "vmlinux.efi",
+    },
     # adding a new arch? Please also update get_host_arch().
 }
 
@@ -772,6 +779,7 @@ def get_host_arch():
         "armv7l": "armhf",
         "ppc64le": "ppc64el",
         "riscv64": "riscv64",
+        "loongarch64": "loongarch64",
         "s390x": "s390x",
     }
     return arch_map.get(arch, None)

@@ -68,7 +68,8 @@ whole setups for users down to conventions and niche cases.
 ### Cross-architecture, cross-endianness and cross-distro support
 
 virtme-ng boots guests of many architectures — x86_64, i386, arm, aarch64,
-ppc64/ppc64le, riscv64, s390x and sparc64 (`virtme/architectures.py`) — and
+ppc64/ppc64le, riscv64, loongarch64, s390x and sparc64
+(`virtme/architectures.py`) — and
 runs on a wide range of host distributions. A change must not silently break
 any of them:
 

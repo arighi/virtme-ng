@@ -15,6 +15,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 GZIP_MAGIC = b"\x1f\x8b"
@@ -50,9 +51,9 @@ class KernelImageError(Exception):
 
 
 def normalize_kernel_image(arch, path: str, cache_dir: Path, verbose=False) -> str:
-    # QEMU's arm64 -kernel path expects the bootloader to hand it a plain Image,
-    # but distro kernels may be wrapped as EFI zboot images.
-    if getattr(arch, "linuxname", None) != "arm64":
+    # Unwrap EFI zboot so file/strings can identify the kernel release.
+    arch_name = getattr(arch, "linuxname", None)
+    if arch_name not in ("arm64", "loongarch"):
         return path
 
     image = Path(path)
@@ -64,14 +65,17 @@ def normalize_kernel_image(arch, path: str, cache_dir: Path, verbose=False) -> s
 
     # Avoid reading and hashing the complete file in the common case where QEMU
     # can consume an already-plain arm64 Image directly.
-    if _is_arm64_image(header):
+    if arch_name == "loongarch":
+        if header[4:8] != ZBOOT_MAGIC:
+            return path
+    elif _is_arm64_image(header):
         return path
 
-    output = _cached_image_path(cache_dir, image)
+    output = _cached_image_path(cache_dir, image, arch_name)
     if output.is_file():
         if verbose:
             print(
-                f"virtme: using normalized arm64 kernel image {output}",
+                f"virtme: using normalized {arch_name} kernel image {output}",
                 file=sys.stderr,
             )
         return str(output)
@@ -85,20 +89,30 @@ def normalize_kernel_image(arch, path: str, cache_dir: Path, verbose=False) -> s
     # the publication path from the exact bytes that will be normalized so the
     # cache remains content-addressed. This also notices a cache entry published
     # by a concurrent invocation after the first lookup.
-    output = _cached_image_path_from_digest(cache_dir, hashlib.sha256(data).hexdigest())
+    output = _cached_image_path_from_digest(
+        cache_dir, hashlib.sha256(data).hexdigest(), arch_name
+    )
     if output.is_file():
         if verbose:
             print(
-                f"virtme: using normalized arm64 kernel image {output}",
+                f"virtme: using normalized {arch_name} kernel image {output}",
                 file=sys.stderr,
             )
         return str(output)
 
-    if not _prepare_arm64_image(data, image, output):
+    if arch_name == "loongarch":
+        zboot = _parse_zboot(data)
+        if zboot is None:
+            return path
+        _unpack_zboot(zboot, image, output)
+    elif not _prepare_arm64_image(data, image, output):
         return path
 
     if verbose:
-        print(f"virtme: using normalized arm64 kernel image {output}", file=sys.stderr)
+        print(
+            f"virtme: using normalized {arch_name} kernel image {output}",
+            file=sys.stderr,
+        )
     return str(output)
 
 
@@ -123,28 +137,33 @@ def _prepare_arm64_image(data: bytes, image: Path, output: Path) -> bool:
             )
         return False
 
+    _unpack_zboot(zboot, image, output)
+    return True
+
+
+def _unpack_zboot(zboot: tuple[str, bytes], image: Path, output: Path) -> None:
     compression, payload = zboot
     if compression == "gzip":
         try:
             prepared = _decompress_gzip(payload, image)
-        except (EOFError, OSError) as exc:
+        except (EOFError, OSError, zlib.error) as exc:
             raise KernelImageError(
-                f"failed to decompress arm64 EFI zboot image {image}: {exc}"
+                f"failed to decompress EFI zboot image {image}: {exc}"
             ) from exc
         if not output.exists():
             _write_atomic(output, prepared)
-        return True
+        return
     if compression == "zstd":
         if not output.exists():
             _decompress_zstd(payload, image, output)
-        return True
+        return
     if compression in ("", "none"):
         if not output.exists():
             _write_atomic(output, payload)
-        return True
+        return
 
     raise KernelImageError(
-        f"unsupported arm64 EFI zboot compression in {image}: {compression}"
+        f"unsupported EFI zboot compression in {image}: {compression}"
     )
 
 
@@ -259,7 +278,7 @@ def _parse_zboot(data: bytes) -> tuple[str, bytes] | None:
     if payload_offset is None or payload_size is None:
         return None
     if payload_size == 0 or payload_offset + payload_size > len(data):
-        raise KernelImageError("invalid arm64 EFI zboot payload range")
+        raise KernelImageError("invalid EFI zboot payload range")
 
     compression = data[ZBOOT_COMPRESSION_TYPE].split(b"\0", 1)[0]
     compression = compression.decode("ascii", errors="replace")
@@ -290,8 +309,7 @@ def _decompress_zstd(payload: bytes, image: Path, output: Path) -> None:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)
         raise KernelImageError(
-            f"arm64 EFI zboot image {image} uses zstd compression, "
-            "but zstd is not installed"
+            f"EFI zboot image {image} uses zstd compression, but zstd is not installed"
         ) from exc
     except Exception:
         if tmp_path is not None:
@@ -307,9 +325,7 @@ def _decompress_zstd(payload: bytes, image: Path, output: Path) -> None:
     if proc.returncode != 0:
         error = proc.stderr.decode("utf-8", errors="replace").strip()
         tmp_path.unlink(missing_ok=True)
-        raise KernelImageError(
-            f"failed to decompress arm64 EFI zboot image {image}: {error}"
-        )
+        raise KernelImageError(f"failed to decompress EFI zboot image {image}: {error}")
     _publish_atomic(output, tmp_path)
 
 
@@ -323,11 +339,11 @@ def _limit_decompressed_output() -> None:
 def _decompressed_image_too_large(image: Path) -> KernelImageError:
     limit_mib = MAX_DECOMPRESSED_SIZE // (1024 * 1024)
     return KernelImageError(
-        f"decompressed arm64 kernel image {image} exceeds the {limit_mib} MiB limit"
+        f"decompressed kernel image {image} exceeds the {limit_mib} MiB limit"
     )
 
 
-def _cached_image_path(cache_dir: Path, image: Path) -> Path:
+def _cached_image_path(cache_dir: Path, image: Path, arch_name: str) -> Path:
     digest = hashlib.sha256()
     try:
         with image.open("rb") as stream:
@@ -335,11 +351,13 @@ def _cached_image_path(cache_dir: Path, image: Path) -> Path:
                 digest.update(chunk)
     except OSError as exc:
         raise KernelImageError(f"failed to read kernel image {image}: {exc}") from exc
-    return _cached_image_path_from_digest(cache_dir, digest.hexdigest())
+    return _cached_image_path_from_digest(cache_dir, digest.hexdigest(), arch_name)
 
 
-def _cached_image_path_from_digest(cache_dir: Path, digest: str) -> Path:
-    return Path(cache_dir, "kernel-images", "arm64", digest, "Image")
+def _cached_image_path_from_digest(
+    cache_dir: Path, digest: str, arch_name: str
+) -> Path:
+    return Path(cache_dir, "kernel-images", arch_name, digest, "Image")
 
 
 def _write_atomic(path: Path, data: bytes) -> None:
