@@ -603,16 +603,21 @@ setup_network() {
         get_network_devices net_devices || return 1
 
         # udev is liable to rename the interface out from under us.
+        # One subshell per device mirrors the Rust init's thread per
+        # device: the interface waits overlap, and pids always holds
+        # exactly one entry per device, so the wait below is never bare.
         for d in "${net_devices[@]}"; do
             virtme_net=$(basename -- "${d}")
-            wait_for_interface "$virtme_net" || continue
-            ip link set dev "$virtme_net" up
-            udhcpc_opts=(-i "$virtme_net" -n -q -f -s "$(dirname -- "$0")/virtme-udhcpc-script")
-            if [[ -n $virtme_hostname ]]; then
-                udhcpc_opts+=(-x hostname:"$virtme_hostname")
-            fi
-            "$busybox" udhcpc "${udhcpc_opts[@]}" &
-            pids+=($!)
+            (
+                wait_for_interface "$virtme_net" || exit 0
+                ip link set dev "$virtme_net" up
+                udhcpc_opts=(-i "$virtme_net" -n -q -f -s "$(dirname -- "$0")/virtme-udhcpc-script")
+                if [[ -n $virtme_hostname ]]; then
+                    udhcpc_opts+=(-x hostname:"$virtme_hostname")
+                fi
+                exec "$busybox" udhcpc "${udhcpc_opts[@]}"
+            ) &
+            pids+=("$!")
         done
         wait "${pids[@]}"
     fi
