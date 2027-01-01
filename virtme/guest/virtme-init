@@ -21,8 +21,12 @@ log() {
 mount_kernel_filesystems() {
     if [[ $$ -eq 1 ]]; then
         # Mount procfs and sysfs (needed for stat, sadly).
-        # The initramfs may have already mounted it.
-        if [[ "$(stat -f -c %T /proc 2> /dev/null)" != proc ]]; then
+        # The initramfs may have already mounted it. Without one, a 9p root
+        # exposes the host's /proc as part of the root: it is reported as
+        # procfs too, but has the same device as /, unlike a procfs mounted
+        # by the initramfs.
+        if [[ "$(stat -f -c %T /proc 2> /dev/null)" != proc ||
+            "$(stat -c %d /proc 2> /dev/null)" == "$(stat -c %d /)" ]]; then
             mount -t proc -o nosuid,noexec,nodev proc /proc/
         fi
         mount -t sysfs -o nosuid,noexec,nodev sys /sys/
